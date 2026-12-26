@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Content dashboard</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #172033;
+      background: #f3f5f9;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(920px, calc(100% - 32px)); margin: 40px auto; }
+    h1, h2 { line-height: 1.2; }
+    .panel {
+      margin-block: 20px;
+      padding: 24px;
+      border: 1px solid #dbe1eb;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 8px 28px #1827440a;
+    }
+    label { display: grid; gap: 6px; margin-block: 14px; font-weight: 650; }
+    input, select, textarea, button {
+      min-height: 42px;
+      padding: 9px 12px;
+      border: 1px solid #c8d0de;
+      border-radius: 8px;
+      font: inherit;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    button { cursor: pointer; color: #fff; border-color: #2457d6; background: #2457d6; }
+    button:disabled { cursor: wait; opacity: .65; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .hint, .status { color: #58657a; }
+    .status { min-height: 24px; margin-block: 12px; }
+    .items { display: grid; gap: 10px; padding: 0; list-style: none; }
+    .items li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px;
+      border: 1px solid #e0e5ed;
+      border-radius: 8px;
+    }
+    .items button { flex: 0 0 auto; border-color: #bd3544; background: #bd3544; }
+    @media (max-width: 600px) {
+      main { margin-block: 20px; }
+      .panel { padding: 18px; }
+      .row { grid-template-columns: 1fr; gap: 0; }
+      .items li { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Content dashboard</h1>
+    <p class="hint">Add or remove articles/ideas, news, and opportunities.</p>
+
+    <section class="panel" aria-labelledby="access-title">
+      <h2 id="access-title">Admin access</h2>
+      <label for="password">Admin password</label>
+      <input id="password" type="password" autocomplete="current-password">
+      <button id="load-button" type="button">Load content</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="add-title">
+      <h2 id="add-title">Add content</h2>
+      <form id="content-form">
+        <label>
+          Category
+          <select name="section" required>
+            <option value="articles">Articles and ideas</option>
+            <option value="news">News</option>
+            <option value="chances">Opportunities</option>
+          </select>
+        </label>
+        <div class="row">
+          <label>
+            ID (lowercase letters and hyphens)
+            <input name="id" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="new-scholarship">
+          </label>
+          <label>
+            Card label
+            <input name="label" placeholder="Scholarship">
+          </label>
+        </div>
+        <label>
+          Title
+          <input name="title" required maxlength="200">
+        </label>
+        <label>
+          Summary
+          <textarea name="summary" required maxlength="1000"></textarea>
+        </label>
+        <label>
+          Full text (optional; creates an article page)
+          <textarea name="body"></textarea>
+        </label>
+        <label>
+          External link (optional)
+          <input name="link" type="url" placeholder="https://example.com">
+        </label>
+        <button type="submit">Add content</button>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="content-title">
+      <h2 id="content-title">Current content</h2>
+      <div id="content-list"></div>
+    </section>
+  </main>
+  <script>
+    (function () {
+      var passwordInput = document.getElementById('password');
+      var loadButton = document.getElementById('load-button');
+      var form = document.getElementById('content-form');
+      var list = document.getElementById('content-list');
+      var status = document.getElementById('status');
+      var password = '';
+      var labels = {
+        articles: 'Articles and ideas',
+        news: 'News',
+        chances: 'Opportunities'
+      };
+
+      function setStatus(message) {
+        status.textContent = message;
+      }
+
+      async function request(url, options) {
+        var response = await fetch(url, Object.assign({}, options, {
+          headers: Object.assign({}, options && options.headers, {
+            Authorization: 'Bearer ' + password
+          })
+        }));
+        var result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Request failed.');
+        return result;
+      }
+
+      function renderContent(content) {
+        list.replaceChildren();
+        Object.keys(labels).forEach(function (section) {
+          var heading = document.createElement('h3');
+          heading.textContent = labels[section] + ' (' + content[section].length + ')';
+          list.appendChild(heading);
+
+          if (!content[section].length) {
+            var empty = document.createElement('p');
+            empty.className = 'hint';
+            empty.textContent = 'No items yet.';
+            list.appendChild(empty);
+            return;
+          }
+
+          var items = document.createElement('ul');
+          items.className = 'items';
+          content[section].forEach(function (item) {
+            var row = document.createElement('li');
+            var title = document.createElement('span');
+            title.textContent = item.title + ' (' + item.id + ')';
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = 'Delete';
+            remove.addEventListener('click', function () {
+              deleteItem(section, item.id, remove);
+            });
+            row.append(title, remove);
+            items.appendChild(row);
+          });
+          list.appendChild(items);
+        });
+      }
+
+      async function loadContent() {
+        password = passwordInput.value;
+        if (!password) {
+          setStatus('Enter the admin password first.');
+          return;
+        }
+        try {
+          renderContent(await request('/api/admin/content'));
+          setStatus('Content loaded.');
+        } catch (error) {
+          setStatus(error.message);
+        }
+      }
+
+      async function deleteItem(section, id, button) {
+        if (!window.confirm('Delete "' + id + '"? This cannot be undone.')) return;
+        button.disabled = true;
+        try {
+          await request('/api/admin/content/' + encodeURIComponent(section) + '/' + encodeURIComponent(id), {
+            method: 'DELETE'
+          });
+          await loadContent();
+          setStatus('Content deleted.');
+        } catch (error) {
+          button.disabled = false;
+          setStatus(error.message);
+        }
+      }
+
+      loadButton.addEventListener('click', loadContent);
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        password = passwordInput.value;
+        if (!password) {
+          setStatus('Enter the admin password first.');
+          return;
+        }
+
+        var values = new FormData(form);
+        var item = {
+          id: values.get('id').trim(),
+          title: values.get('title').trim(),
+          summary: values.get('summary').trim()
+        };
+        var label = values.get('label').trim();
+        var body = values.get('body').trim();
+        var link = values.get('link').trim();
+        if (label) item.label = label;
+        if (body) item.sections = [{ text: body }];
+        if (link) item.link = link;
+
+        try {
+          await request('/api/admin/content/' + encodeURIComponent(values.get('section')), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item)
+          });
+          form.reset();
+          await loadContent();
+          setStatus('Content added.');
+        } catch (error) {
+          setStatus(error.message);
+        }
+      });
+    }());
+  </script>
+</body>
+</html>
